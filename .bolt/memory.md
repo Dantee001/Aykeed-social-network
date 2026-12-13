@@ -12,22 +12,29 @@
 ## Visual design & UX direction
 
 - Preserve existing AYKEED Figma design exactly: blue color scheme, dark backgrounds, existing cards, buttons, typography, navigation, screen layouts, and branding.
-- Make existing interfaces functional rather than replacing with generic templates.
+- Make existing interfaces functional rather than replacing with generic templates; no redesigns, no removing working features.
 - Must be fully responsive: mobile browsers, tablets, desktop.
 
 ## Decisions, constraints & rationale
 
-- Supabase is the backend (auth, PostgreSQL, Storage, Realtime, RLS). Database fully created: profiles, posts, comments, likes, stories (24h expiry), follows, blocks, reports, communities (with roles), conversations/messages, notifications (with triggers), a private `media` storage bucket, and location RPC functions.
-- Auth: email/password + Google OAuth (Supabase), email verification, password strength/username uniqueness validation, auto-created member profile, protected routes redirecting unauthenticated users. Never plain-text passwords; Google Cloud OAuth credentials must be supplied by user via Supabase dashboard — never invent them.
-- Location: real browser geolocation with permission, reverse geocoding to city/country only; exact GPS coordinates stored privately, never exposed; distance queries via server-side/RPC; users can disable sharing and are excluded from location discovery.
-- RLS enforced: users edit only their own profiles/posts/comments; only conversation participants read messages; private GPS not accessible via public queries; community permissions enforced; service-role keys never in frontend.
-- Design-to-functional wiring is implemented across all screens (feed with worldwide/local tabs, stories, create post with media, likes/comments with replies, explore search/trending/nearby, communities create/join/leave, realtime messaging, notifications with unread counts, settings with privacy/block/report/password change).
-- Typecheck and build pass, but the full build was too large to complete end-to-end in one turn; final testing remains.
-- Prior constraint retained: Figma Make export expected `.figma/make/site.json` (recreated after it was missing — without it dev server/build crashes); app source lives at project root.
+- Supabase backend (auth, PostgreSQL, Storage, Realtime, RLS): profiles, posts, comments, likes, stories (24h expiry), follows, blocks, reports, communities (with roles), conversations/messages, notifications (with triggers), private `media` storage bucket, location RPC functions.
+- Auth: email/password + Google OAuth (Supabase), email verification, auto-created profile, protected routes. Google OAuth credentials must be supplied by the user via Supabase dashboard — never invent them.
+- Location: browser geolocation with permission, reverse geocoding to city/country; exact GPS stored privately, distance via server-side RPC; users can opt out of location discovery.
+- RLS enforced: own-content editing, participant-only messages, private GPS owner-only, community permissions, service-role keys never in frontend.
+- **Security audit completed and fixed (one migration)**:
+  - Community posting membership check had a self-referencing column tautology bug — anyone could post into any community; fixed.
+  - Same bug let non-owners change community member roles; fixed (owner-only).
+  - A definer notification-helper function was callable by anyone (notification forgery); fixed.
+  - Overly broad grants: `anon` role had full read/write on tables despite sign-in app; revoked.
+  - Profile edits restricted to safe fields (can't alter own email/ID).
+  - Missing insert policy on conversations broke starting new chats; fixed.
+- All 18 tables have RLS enabled; build and typecheck pass.
+- Prior constraint retained: Figma Make export expects `.figma/make/site.json` (recreated after missing — without it dev server/build crashes); app source lives at project root.
+- User explicitly forbids: mock data replacing real DB functionality, redesigns, removing features.
 
 ## Open questions & assumptions
 
-- End-to-end browser testing of every flow is still pending.
-- Local feed radius tuning and post-live-design tweaks are deferred.
+- Feature-by-feature end-to-end testing still pending: auth flows (registration, login, logout, email verification, password reset), posts CRUD, likes/comments/replies/sharing, stories 24h expiry, profile editing/follow/private accounts, real-time messaging/image sharing/message deletion, notifications/unread counts, communities join/leave, Explore/search/local feed, storage uploads & permissions with real files.
 - Whether the recreated `.figma/make/site.json` matches original settings is unconfirmed.
-- Assumption: Google OAuth and Supabase email sender will be configured by the user in Supabase/Google Cloud dashboards.
+- Google OAuth + Supabase email sender configuration is on the user (Google Cloud Console + Supabase dashboard).
+- Next steps after testing: local-feed radius tuning, user-requested design tweaks. User was told to say "continue the audit" to resume.
