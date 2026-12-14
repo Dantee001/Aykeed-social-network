@@ -387,6 +387,12 @@
 @media (min-width: 700px) { .modal-backdrop { align-items: center; padding: 24px; } .modal-card { border-radius: 22px; border: 1px solid var(--line); } }
 .modal-card:focus-within { scroll-padding-bottom: 220px; }
 .modal-card textarea, .modal-card input { font-size: 16px; }
+@media (max-width: 699px) {
+  .modal-card { display: flex; flex-direction: column; height: calc(var(--aykeed-vvh, 100dvh) - 24px); }
+  .modal-card > * { flex: 0 0 auto; }
+  .modal-card > form, .modal-card > .story-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow-y: auto; }
+  .modal-card .story-caption.tall { min-height: 64px; max-height: 26vh; resize: none; flex: 0 1 auto; }
+}
 @keyframes slide-up { from { transform: translateY(40px); opacity: 0; } }
 .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .modal-head strong { font: 700 16px "Manrope", sans-serif; }
