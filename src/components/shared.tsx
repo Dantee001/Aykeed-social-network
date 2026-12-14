@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import type { IconName } from '../lib/icons'
 import { Icon } from '../lib/icons'
 import type { Profile } from '../lib/supabase'
@@ -66,6 +66,22 @@ export function EmptyBlock({ title, hint }: { title: string; hint?: string }) {
 }
 
 export function ActionModal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const update = () => {
+      document.documentElement.style.setProperty('--aykeed-vvh', `${viewport.height}px`)
+    }
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+      document.documentElement.style.removeProperty('--aykeed-vvh')
+    }
+  }, [])
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(event) => event.stopPropagation()}>
