@@ -180,6 +180,7 @@ function AppInner() {
             onBack={() => navigate('home')}
             onOpenProfile={openProfile}
             onOpenPost={() => navigate('home')}
+            refreshUnread={refreshUnread}
           />
         )}
         {screen === 'profile' && viewingProfileId && (

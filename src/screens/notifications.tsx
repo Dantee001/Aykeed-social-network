@@ -59,11 +59,12 @@ export function useUnreadNotifications(enabled: boolean) {
   return { unreadCount: count, refreshUnread: load }
 }
 
-export function NotificationsScreen({ myId, onBack, onOpenProfile, onOpenPost }: {
+export function NotificationsScreen({ myId, onBack, onOpenProfile, onOpenPost, refreshUnread }: {
   myId: string
   onBack: () => void
   onOpenProfile: (userId: string) => void
   onOpenPost: (postId: string) => void
+  refreshUnread: () => Promise<void>
 }) {
   const [notifications, setNotifications] = useState<Notification[] | null>(null)
   const [error, setError] = useState('')
@@ -88,14 +89,31 @@ export function NotificationsScreen({ myId, onBack, onOpenProfile, onOpenPost }:
   useEffect(() => { load() }, [myId])
 
   const markAllRead = async () => {
-    await supabase.from('notifications').update({ is_read: true }).eq('user_id', myId).eq('is_read', false)
+    const { error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('user_id', myId)
+      .eq('is_read', false)
+    if (error) {
+      setError(error.message)
+      return
+    }
     setNotifications((list) => (list || []).map((n) => ({ ...n, is_read: true })))
+    await refreshUnread()
   }
 
   const markRead = async (notification: Notification) => {
     if (notification.is_read) return
-    await supabase.from('notifications').update({ is_read: true }).eq('id', notification.id)
+    const { error } = await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', notification.id)
+    if (error) {
+      setError(error.message)
+      return
+    }
     setNotifications((list) => (list || []).map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)))
+    await refreshUnread()
   }
 
   const remove = async (notification: Notification) => {
