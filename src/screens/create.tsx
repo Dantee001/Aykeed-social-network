@@ -12,32 +12,47 @@ export function CreateScreen({ profile, myId, onBack, onPublished }: {
 }) {
   const [caption, setCaption] = useState('')
   const [audience, setAudience] = useState<'local' | 'worldwide'>('local')
-  const [files, setFiles] = useState<File[]>([])
-  const [locationChoice, setLocationChoice] = useState<'auto' | 'custom'>('auto')
   const [shareLocation, setShareLocation] = useState(true)
-  const [customCity, setCustomCity] = useState('')
-  const [customCountry, setCustomCountry] = useState('')
-  const [preview, setPreview] = useState<string | null>(null)
+  const [files, setFiles] = useState<File[]>([])
+  const [previews, setPreviews] = useState<{ file: File; url: string }[]>([])
   const [publishing, setPublishing] = useState(false)
   const { show, node } = useToast()
 
-  const city = locationChoice === 'auto' ? profile?.city || '' : customCity.trim()
-  const country = locationChoice === 'auto' ? profile?.country || '' : customCountry.trim()
+  const hasContent = caption.trim().length > 0 || files.length > 0
+  const audienceLabel = audience === 'local'
+    ? profile?.city ? `Local · ${profile.city}${profile.country ? `, ${profile.country}` : ''}` : 'Local · your area'
+    : 'Worldwide'
 
-  const onFiles = (selected: FileList | null) => {
-    const list = Array.from(selected || []).slice(0, 4)
-    setFiles(list)
-    if (list[0]) setPreview(URL.createObjectURL(list[0]))
-    else setPreview(null)
+  const onFiles = (selected: FileList | null, kind: 'image' | 'video') => {
+    const incoming = Array.from(selected || [])
+      .filter((file) => (kind === 'image' ? file.type.startsWith('image') : file.type.startsWith('video')))
+      .slice(0, 4 - files.length)
+    if (incoming.length === 0) return
+    setFiles((current) => [...current, ...incoming])
+    setPreviews((current) => [...current, ...incoming.map((file) => ({ file, url: URL.createObjectURL(file) }))])
+  }
+
+  const removeFile = (file: File) => {
+    setFiles((current) => current.filter((f) => f !== file))
+    setPreviews((current) => {
+      const entry = current.find((p) => p.file === file)
+      if (entry) URL.revokeObjectURL(entry.url)
+      return current.filter((p) => p.file !== file)
+    })
   }
 
   const publish = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!caption.trim()) return
+    if (!hasContent) {
+      show('Write something or attach a photo or video first.')
+      return
+    }
     setPublishing(true)
+    const city = shareLocation ? profile?.city || '' : ''
+    const country = shareLocation ? profile?.country || '' : ''
     const { data: post, error: postError } = await supabase
       .from('posts')
-      .insert({ caption: caption.trim(), audience, city: shareLocation ? city : '', country: shareLocation ? country : '', share_location: shareLocation })
+      .insert({ caption: caption.trim(), audience, city, country, share_location: shareLocation })
       .select('id')
       .single()
     if (postError || !post) {
@@ -52,12 +67,17 @@ export function CreateScreen({ profile, myId, onBack, onPublished }: {
         show(error || 'A photo failed to upload')
         return
       }
-      await supabase.from('post_media').insert({
+      const { error: mediaError } = await supabase.from('post_media').insert({
         post_id: post.id,
         url,
         media_type: files[index].type.startsWith('video') ? 'video' : 'image',
         position: index,
       })
+      if (mediaError) {
+        setPublishing(false)
+        show(mediaError.message)
+        return
+      }
     }
     setPublishing(false)
     onPublished()
@@ -66,54 +86,100 @@ export function CreateScreen({ profile, myId, onBack, onPublished }: {
   return (
     <>
       {node}
-      <PageHeader title="Create post" subtitle="Share with your network" action={<button className="text-button" onClick={onBack}>Cancel</button>} />
+      <PageHeader title="Create post" subtitle="Share with your community" action={<button className="text-button" onClick={onBack}>Cancel</button>} />
       <main className="screen-content create-screen">
-        <form onSubmit={publish}>
-          <div className="composer">
+        <form className="composer-card" onSubmit={publish}>
+          <div className="composer-header">
             <Avatar src={profile?.avatar_url} name={profile?.full_name} size={46} />
-            <div><strong>{profile?.full_name || 'You'}</strong><span><Icon name="pin" size={13} /> {shareLocation ? (city || country ? `${city}${country ? `, ${country}` : ''}` : 'No location set') : 'Location hidden'}</span></div>
-          </div>
-          <textarea value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="What's happening around you?" autoFocus />
-          {preview && <img className="post-preview" src={preview} alt="" />}
-          <div className="composer-tools">
-            <label>
-              <input type="file" accept="image/*,video/*" multiple hidden onChange={(event) => onFiles(event.target.files)} />
-              <Icon name="image" /><span>Photo{files.length > 1 ? `s (${files.length})` : ''}</span>
-            </label>
-            <button type="button" onClick={() => setLocationChoice(locationChoice === 'auto' ? 'custom' : 'auto')}>
-              <Icon name="pin" /><span>{locationChoice === 'auto' ? 'My location' : 'Other place'}</span>
+            <div className="composer-identity">
+              <strong>{profile?.full_name || 'You'}</strong>
+              <small>Member{profile?.city ? ` · ${profile.city}` : ''}</small>
+            </div>
+            <button
+              type="button"
+              className={audience === 'local' ? 'audience-badge local' : 'audience-badge worldwide'}
+              onClick={() => setAudience(audience === 'local' ? 'worldwide' : 'local')}
+              aria-label="Switch audience"
+            >
+              <Icon name={audience === 'local' ? 'pin' : 'globe'} size={14} />
+              <span>{audienceLabel}</span>
             </button>
           </div>
-          {locationChoice === 'custom' && (
-            <section className="form-section">
-              <div className="section-title"><div><p className="eyebrow">POST LOCATION</p><h2>Where are you posting from?</h2></div></div>
-              <div className="field-row">
-                <label className="auth-field"><span>City</span><input value={customCity} onChange={(event) => setCustomCity(event.target.value)} placeholder="Lisbon" /></label>
-                <label className="auth-field"><span>Country</span><input value={customCountry} onChange={(event) => setCustomCountry(event.target.value)} placeholder="Portugal" /></label>
-              </div>
-            </section>
-          )}
-          <section className="form-section">
-            <div className="section-title"><div><p className="eyebrow">POST LOCATION</p><h2>Show your location on this post?</h2></div></div>
-            <div className="setting-row">
-              <div><strong>Share post location</strong><small>{shareLocation ? 'Members will see the city and country on this post.' : 'This post will not show any location label, and it will not appear in other members\' Local feeds.'}</small></div>
-              <button type="button" className={shareLocation ? 'toggle on' : 'toggle'} onClick={() => setShareLocation(!shareLocation)} aria-pressed={shareLocation} aria-label="Toggle post location sharing"><span /></button>
-            </div>
-          </section>
-          <section className="form-section">
-            <div className="section-title"><div><p className="eyebrow">AUDIENCE</p><h2>Who can see this?</h2></div></div>
-            <div className="audience-options">
-              <button type="button" className={audience === 'local' ? 'selected' : ''} onClick={() => setAudience('local')}><span className="selection-icon"><Icon name="pin" /></span><span><strong>Local</strong><small>People {profile?.city ? `near ${profile.city}` : 'near you'}</small></span><i>{audience === 'local' && <Icon name="check" size={15} />}</i></button>
-              <button type="button" className={audience === 'worldwide' ? 'selected' : ''} onClick={() => setAudience('worldwide')}><span className="selection-icon"><Icon name="globe" /></span><span><strong>Worldwide</strong><small>People everywhere</small></span><i>{audience === 'worldwide' && <Icon name="check" size={15} />}</i></button>
-            </div>
-          </section>
-          <div className="audience-summary">
-            <Icon name={audience === 'local' ? 'pin' : 'globe'} />
-            <span>This post will be shared with <strong>{audience === 'local' ? (profile?.city ? `people near ${profile.city}` : 'people near you') : 'people worldwide'}</strong>.</span>
+
+          <div className="audience-picker" role="tablist" aria-label="Audience">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={audience === 'local'}
+              className={audience === 'local' ? 'selected' : ''}
+              onClick={() => setAudience('local')}
+            >
+              <span className="selection-icon"><Icon name="pin" size={17} /></span>
+              <span><strong>Local</strong><small>{profile?.city ? `People near ${profile.city}` : 'People near you'}</small></span>
+              {audience === 'local' && <i><Icon name="check" size={14} /></i>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={audience === 'worldwide'}
+              className={audience === 'worldwide' ? 'selected' : ''}
+              onClick={() => setAudience('worldwide')}
+            >
+              <span className="selection-icon"><Icon name="globe" size={17} /></span>
+              <span><strong>Worldwide</strong><small>People everywhere</small></span>
+              {audience === 'worldwide' && <i><Icon name="check" size={14} /></i>}
+            </button>
           </div>
-          <button className="publish-button" type="submit" disabled={publishing || !caption.trim()}>
-            {publishing ? 'Publishing…' : <>Publish post <Icon name="send" size={19} /></>}
-          </button>
+
+          <textarea
+            className="composer-textarea"
+            value={caption}
+            onChange={(event) => setCaption(event.target.value)}
+            placeholder="What's happening in your community?"
+            rows={5}
+          />
+
+          {previews.length > 0 && (
+            <div className="composer-previews">
+              {previews.map(({ file, url }) => (
+                <div className="composer-preview" key={url}>
+                  {file.type.startsWith('video') ? (
+                    <video src={url} muted />
+                  ) : (
+                    <img src={url} alt="" />
+                  )}
+                  <button type="button" className="composer-preview-remove" onClick={() => removeFile(file)} aria-label={`Remove ${file.name}`}>
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="composer-location">
+            <div><strong>Share post location</strong><small>{shareLocation ? 'Members will see your city and country on this post.' : 'No location label will be shown on this post.'}</small></div>
+            <button
+              type="button"
+              className={shareLocation ? 'toggle on' : 'toggle'}
+              onClick={() => setShareLocation(!shareLocation)}
+              aria-pressed={shareLocation}
+              aria-label="Toggle post location sharing"
+            ><span /></button>
+          </div>
+
+          <div className="composer-actions">
+            <label className="composer-tool" aria-label="Add photos">
+              <input type="file" accept="image/*" multiple hidden onChange={(event) => { onFiles(event.target.files, 'image'); event.currentTarget.value = '' }} />
+              <Icon name="image" size={19} />
+            </label>
+            <label className="composer-tool" aria-label="Add videos">
+              <input type="file" accept="video/*" hidden onChange={(event) => { onFiles(event.target.files, 'video'); event.currentTarget.value = '' }} />
+              <Icon name="image" size={19} />
+            </label>
+            <button className="publish-button" type="submit" disabled={publishing || !hasContent}>
+              {publishing ? 'Publishing…' : <>Publish Post <Icon name="send" size={18} /></>}
+            </button>
+          </div>
         </form>
       </main>
     </>
