@@ -48,6 +48,7 @@ export type Post = {
   city: string
   country: string
   audience: 'local' | 'worldwide'
+  share_location: boolean
   created_at: string
   updated_at: string
   is_deleted: boolean
@@ -75,10 +76,30 @@ export type Community = {
   name: string
   description: string
   image_url: string
+  cover_url: string
+  category: string
+  location: string
+  visibility: 'public' | 'private'
   owner_id: string
   created_at: string
   member_count: number
   joined_by_me: boolean
+}
+
+export type CommunityMember = {
+  community_id: string
+  user_id: string
+  role: 'owner' | 'admin' | 'member'
+  created_at: string
+  profiles: Pick<Profile, 'id' | 'username' | 'full_name' | 'avatar_url'> | null
+}
+
+export type JoinRequest = {
+  community_id: string
+  user_id: string
+  status: 'pending' | 'approved' | 'rejected'
+  created_at: string
+  profiles: Pick<Profile, 'id' | 'username' | 'full_name' | 'avatar_url'> | null
 }
 
 export type Conversation = {

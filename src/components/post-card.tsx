@@ -122,7 +122,7 @@ export function PostCard({ post, myId, onOpenProfile, onUpdate }: {
         )}
         <button className="more-button" aria-label="More options" onClick={() => setMenuOpen(!menuOpen)}><Icon name="more" /></button>
       </div>
-      {post.city && <div className="location-chip"><Icon name="pin" size={13} />{post.city}{post.country ? `, ${post.country}` : ''}</div>}
+      {post.share_location && post.city && <div className="location-chip"><Icon name="pin" size={13} />{post.city}{post.country ? `, ${post.country}` : ''}</div>}
       {post.caption && <p className="post-copy">{post.caption}</p>}
       {post.post_media?.length > 0 && (
         post.post_media[0].media_type === 'video' ? (
@@ -234,7 +234,7 @@ function ShareButton({ post }: { post: Post }) {
     const url = `${window.location.origin}/?post=${post.id}`
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'AYKEED', text: post.caption, url })
+        await navigator.share({ title: 'NEIGBOR', text: post.caption, url })
         return
       }
       await navigator.clipboard.writeText(url)

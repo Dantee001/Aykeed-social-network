@@ -69,7 +69,7 @@ function AppInner() {
   }
 
   if (!sessionLoaded) {
-    return <div className="app-canvas"><div className="phone-shell"><LoadingBlock label="Loading AYKEED…" /></div></div>
+    return <div className="app-canvas"><div className="phone-shell"><LoadingBlock label="Loading NEIGBOR…" /></div></div>
   }
 
   if (!userId) {

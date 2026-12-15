@@ -14,6 +14,7 @@ export function CreateScreen({ profile, myId, onBack, onPublished }: {
   const [audience, setAudience] = useState<'local' | 'worldwide'>('local')
   const [files, setFiles] = useState<File[]>([])
   const [locationChoice, setLocationChoice] = useState<'auto' | 'custom'>('auto')
+  const [shareLocation, setShareLocation] = useState(true)
   const [customCity, setCustomCity] = useState('')
   const [customCountry, setCustomCountry] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
@@ -36,7 +37,7 @@ export function CreateScreen({ profile, myId, onBack, onPublished }: {
     setPublishing(true)
     const { data: post, error: postError } = await supabase
       .from('posts')
-      .insert({ caption: caption.trim(), audience, city, country })
+      .insert({ caption: caption.trim(), audience, city: shareLocation ? city : '', country: shareLocation ? country : '', share_location: shareLocation })
       .select('id')
       .single()
     if (postError || !post) {
@@ -70,7 +71,7 @@ export function CreateScreen({ profile, myId, onBack, onPublished }: {
         <form onSubmit={publish}>
           <div className="composer">
             <Avatar src={profile?.avatar_url} name={profile?.full_name} size={46} />
-            <div><strong>{profile?.full_name || 'You'}</strong><span><Icon name="pin" size={13} /> {city || country ? `${city}${country ? `, ${country}` : ''}` : 'No location set'}</span></div>
+            <div><strong>{profile?.full_name || 'You'}</strong><span><Icon name="pin" size={13} /> {shareLocation ? (city || country ? `${city}${country ? `, ${country}` : ''}` : 'No location set') : 'Location hidden'}</span></div>
           </div>
           <textarea value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="What's happening around you?" autoFocus />
           {preview && <img className="post-preview" src={preview} alt="" />}
@@ -92,6 +93,13 @@ export function CreateScreen({ profile, myId, onBack, onPublished }: {
               </div>
             </section>
           )}
+          <section className="form-section">
+            <div className="section-title"><div><p className="eyebrow">POST LOCATION</p><h2>Show your location on this post?</h2></div></div>
+            <div className="setting-row">
+              <div><strong>Share post location</strong><small>{shareLocation ? 'Members will see the city and country on this post.' : 'This post will not show any location label, and it will not appear in other members\' Local feeds.'}</small></div>
+              <button type="button" className={shareLocation ? 'toggle on' : 'toggle'} onClick={() => setShareLocation(!shareLocation)} aria-pressed={shareLocation} aria-label="Toggle post location sharing"><span /></button>
+            </div>
+          </section>
           <section className="form-section">
             <div className="section-title"><div><p className="eyebrow">AUDIENCE</p><h2>Who can see this?</h2></div></div>
             <div className="audience-options">

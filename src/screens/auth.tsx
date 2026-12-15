@@ -1,15 +1,44 @@
 import { useState } from 'react'
 import { Icon } from '../lib/icons'
 import { supabase } from '../lib/supabase'
+import { ActionModal } from '../components/shared'
 
 export type AuthView = 'login' | 'create-account' | 'forgot-password' | 'verify-email'
+
+export const TERMS_VERSION = '2026-12-15'
 
 function AuthBrand() {
   return (
     <div className="auth-brand">
-      <span className="brand-mark">A</span>
-      <span>AYKEED</span>
+      <span className="brand-mark">N</span>
+      <span>NEIGBOR</span>
     </div>
+  )
+}
+
+export function LegalModal({ kind, onClose }: { kind: 'terms' | 'privacy'; onClose: () => void }) {
+  return (
+    <ActionModal title={kind === 'terms' ? 'Terms and Conditions' : 'Privacy Policy'} onClose={onClose}>
+      <div className="legal-body">
+        {kind === 'terms' ? (
+          <>
+            <p><strong>1. Your account.</strong> You are responsible for the content you publish and for keeping your password safe. One person, one account.</p>
+            <p><strong>2. Being a good neighbor.</strong> No harassment, hate speech, spam, scams or illegal content. Posts that break these rules can be removed and accounts can be suspended.</p>
+            <p><strong>3. Your content.</strong> You keep the rights to what you post. By publishing on NEIGBOR you allow other members of the app to view, like and comment on it according to the privacy choices you made.</p>
+            <p><strong>4. Communities.</strong> Community owners and moderators manage their communities and are responsible for keeping them within these terms.</p>
+            <p><strong>5. Changes.</strong> We may update these terms. Material changes will be announced in the app, and you will be asked to accept them again.</p>
+          </>
+        ) : (
+          <>
+            <p><strong>1. What we store.</strong> Your account details, your posts, and the location information you choose to share. Your exact GPS coordinates are stored privately and are never shown to other members.</p>
+            <p><strong>2. Location visibility.</strong> When location sharing is on, other members can only see your city and country — never your precise position. When it is off, you are hidden from location-based discovery entirely.</p>
+            <p><strong>3. Private accounts and communities.</strong> Private accounts and private communities are only visible to their approved members.</p>
+            <p><strong>4. Your controls.</strong> You can change your visibility, location sharing and notification preferences at any time in Settings, and delete your own posts and account content.</p>
+            <p><strong>5. No selling of data.</strong> Your information is not sold or shared with advertisers.</p>
+          </>
+        )}
+      </div>
+    </ActionModal>
   )
 }
 
@@ -97,8 +126,8 @@ export function LoginScreen({ navigateAuth, onAuthenticated, onError }: {
         </form>
         <AuthDivider />
         <GoogleButton onClick={signInWithGoogle} />
-        <p className="auth-switch">New to AYKEED? <button onClick={() => navigateAuth('create-account')}>Create account</button></p>
-        <p className="auth-legal">By continuing, you agree to AYKEED’s Terms and Privacy Policy.</p>
+        <p className="auth-switch">New to NEIGBOR? <button onClick={() => navigateAuth('create-account')}>Create account</button></p>
+        <p className="auth-legal">By continuing, you agree to NEIGBOR’s Terms and Privacy Policy.</p>
       </section>
     </main>
   )
@@ -114,6 +143,8 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [agreedToTerms, setAgreedToTerms] = useState(false)
+  const [legalView, setLegalView] = useState<'terms' | 'privacy' | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -126,6 +157,7 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
       return 'Password needs at least one letter and one number.'
     }
     if (password !== confirmPassword) return 'Passwords do not match.'
+    if (!agreedToTerms) return 'Please accept the Terms and Conditions and Privacy Policy.'
     return ''
   }
 
@@ -138,6 +170,12 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
     }
     setSubmitting(true)
     setError('')
+
+    if (!agreedToTerms) {
+      setSubmitting(false)
+      setError('Please accept the Terms and Conditions and Privacy Policy before creating your account.')
+      return
+    }
 
     const { data: available, error: checkError } = await supabase
       .rpc('check_username_available', { p_username: username })
@@ -169,6 +207,7 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
       return
     }
     if (data.session) {
+      await supabase.from('terms_acceptances').insert({ terms_version: TERMS_VERSION })
       onRegistered(null)
       return
     }
@@ -176,6 +215,10 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
   }
 
   const signUpWithGoogle = async () => {
+    if (!agreedToTerms) {
+      onError('Please accept the Terms and Conditions and Privacy Policy before continuing with Google.')
+      return
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin },
@@ -187,7 +230,7 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
     <main className="auth-screen auth-screen-scroll">
       <section className="auth-panel">
         <AuthBrand />
-        <div className="auth-heading compact"><p className="eyebrow">JOIN AYKEED</p><h1>Create your account.</h1><p>Meet people and communities that make every place feel closer.</p></div>
+        <div className="auth-heading compact"><p className="eyebrow">JOIN NEIGBOR</p><h1>Create your account.</h1><p>Meet people and communities that make every place feel closer.</p></div>
         <form className="auth-form" onSubmit={submit}>
           <label className="auth-field"><span>Full name</span><input value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Your full name" autoComplete="name" required /></label>
           <label className="auth-field"><span>Username</span><div className="username-input"><b>@</b><input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase())} placeholder="yourname" autoComplete="username" required /></div></label>
@@ -195,13 +238,17 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
           <label className="auth-field"><span>Password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" autoComplete="new-password" minLength={8} required /></label>
           <label className="auth-field"><span>Confirm password</span><input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Repeat your password" autoComplete="new-password" minLength={8} required /></label>
           {error && <p className="auth-error">{error}</p>}
-          <label className="check-row terms-row"><input type="checkbox" required /><span>I agree to the <button type="button">Terms and Conditions</button> and Privacy Policy.</span></label>
-          <button className="auth-primary" type="submit" disabled={submitting}>{submitting ? 'Creating account…' : <>Create account <Icon name="chevron" size={18} /></>}</button>
+          <label className="check-row terms-row">
+            <input type="checkbox" checked={agreedToTerms} onChange={(event) => setAgreedToTerms(event.target.checked)} />
+            <span>I agree to the <button type="button" onClick={(event) => { event.preventDefault(); setLegalView('terms') }}>Terms and Conditions</button> and <button type="button" onClick={(event) => { event.preventDefault(); setLegalView('privacy') }}>Privacy Policy</button>.</span>
+          </label>
+          <button className="auth-primary" type="submit" disabled={!agreedToTerms || submitting}>{submitting ? 'Creating account…' : <>Create account <Icon name="chevron" size={18} /></>}</button>
         </form>
         <AuthDivider />
         <GoogleButton onClick={signUpWithGoogle} />
         <p className="auth-switch">Already have an account? <button onClick={() => navigateAuth('login')}>Log in</button></p>
       </section>
+      {legalView && <LegalModal kind={legalView} onClose={() => setLegalView(null)} />}
     </main>
   )
 }
@@ -261,7 +308,7 @@ export function VerifyEmailScreen({ email, navigateAuth, onResend }: { email: st
       <section className="auth-panel auth-panel-centered">
         <AuthBrand />
         <span className="auth-icon verification-icon"><Icon name="send" size={27} /></span>
-        <div className="auth-heading centered"><p className="eyebrow">ONE LAST STEP</p><h1>Verify your email.</h1><p>We sent a verification link to</p><strong className="verified-address">{email || 'your email address'}</strong><p>Open the link in the email to activate your AYKEED account.</p></div>
+        <div className="auth-heading centered"><p className="eyebrow">ONE LAST STEP</p><h1>Verify your email.</h1><p>We sent a verification link to</p><strong className="verified-address">{email || 'your email address'}</strong><p>Open the link in the email to activate your NEIGBOR account.</p></div>
         <button className="auth-primary" onClick={() => navigateAuth('login')}>Continue to login <Icon name="chevron" size={18} /></button>
         <button className="resend-button" onClick={resend}>{resent ? <><Icon name="check" size={17} /> Email sent again</> : 'Resend verification email'}</button>
         {error && <p className="auth-error">{error}</p>}

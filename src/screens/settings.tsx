@@ -43,7 +43,7 @@ export function SettingsScreen({ profile, myId, onBack, onLogout, onProfileSaved
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Make AYKEED yours" onBack={onBack} />
+      <PageHeader title="Settings" subtitle="Make NEIGBOR yours" onBack={onBack} />
       <main className="screen-content settings-screen">
         <div className="account-strip">
           <Avatar src={profile.avatar_url} name={profile.full_name} size={48} />
@@ -60,7 +60,7 @@ export function SettingsScreen({ profile, myId, onBack, onLogout, onProfileSaved
           ))}
         </section>
         <button className="signout-button" onClick={onLogout}><Icon name="logout" size={16} /> Sign out</button>
-        <p className="version">AYKEED · Version 1.0.0</p>
+        <p className="version">NEIGBOR · Version 1.0.0</p>
       </main>
     </>
   )
@@ -349,7 +349,7 @@ function SecuritySettings({ profile, onLogout, showError }: { profile: Profile; 
 
       <p className="field-hint section-label">Security activity</p>
       <div className="setting-row">
-        <div><strong>Active sessions</strong><small>AYKEED keeps you signed in on this device. Other browser sessions can be ended below.</small></div>
+        <div><strong>Active sessions</strong><small>NEIGBOR keeps you signed in on this device. Other browser sessions can be ended below.</small></div>
       </div>
       <button className="settings-save ghost" onClick={signOutOthers} disabled={signingOutOthers}>{signingOutOthers ? 'Signing out…' : 'Sign out other sessions'}</button>
       <p className="field-hint">Two-factor authentication and per-device session lists are not offered by the sign-in provider yet, so they are not shown here.</p>

@@ -24,7 +24,7 @@ export function BrandHeader({ profile, onProfile, onNotifications, unreadCount }
   return (
     <header className="brand-header">
       <button className="avatar-button" onClick={onProfile} aria-label="Open profile"><Avatar src={profile?.avatar_url} name={profile?.full_name} size={38} /></button>
-      <div className="wordmark"><span className="brand-mark">A</span><span>AYKEED</span></div>
+      <div className="wordmark"><span className="brand-mark">N</span><span>NEIGBOR</span></div>
       <button className="icon-button" onClick={onNotifications} aria-label="Notifications">
         <Icon name="bell" size={23} />
         {unreadCount > 0 && <span className="notification-dot" />}
@@ -36,7 +36,7 @@ export function BrandHeader({ profile, onProfile, onNotifications, unreadCount }
 export function PageHeader({ title, subtitle, onBack, action }: { title: string; subtitle?: string; onBack?: () => void; action?: ReactNode }) {
   return (
     <header className="page-header">
-      {onBack ? <button className="icon-button" onClick={onBack} aria-label="Go back"><Icon name="back" /></button> : <div className="wordmark mini"><span className="brand-mark">A</span></div>}
+      {onBack ? <button className="icon-button" onClick={onBack} aria-label="Go back"><Icon name="back" /></button> : <div className="wordmark mini"><span className="brand-mark">N</span></div>}
       <div className="page-heading"><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
       <div className="header-action">{action}</div>
     </header>

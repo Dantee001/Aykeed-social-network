@@ -1,61 +1,70 @@
 import { useState, useEffect } from 'react'
 import { Icon } from '../lib/icons'
-import { supabase, type Community, type Profile, type CommunityPost } from '../lib/supabase'
-import { fetchCommunities, uploadToMediaBucket, timeAgo } from '../lib/data'
+import { supabase, type Community, type Profile, type CommunityPost, type CommunityMember, type JoinRequest } from '../lib/supabase'
+import { uploadToMediaBucket, timeAgo } from '../lib/data'
 import { PageHeader, Avatar, LoadingBlock, ErrorBlock, EmptyBlock, ActionModal, useToast } from '../components/shared'
-import { CommunityRow } from './explore'
+
+const CATEGORIES = ['general', 'sports', 'gaming', 'music', 'food', 'technology', 'business', 'art', 'travel', 'education', 'health', 'other']
 
 export function CommunitiesScreen({ myId, onOpenCommunity }: { myId: string; onOpenCommunity: (community: Community) => void }) {
+  const [tab, setTab] = useState<'groups' | 'pages'>('groups')
   const [state, setState] = useState<{ communities: Community[] | null; error: string | null }>({ communities: null, error: null })
   const [createOpen, setCreateOpen] = useState(false)
   const [query, setQuery] = useState('')
   const { show, node } = useToast()
 
   const load = async () => {
-    const { communities, error } = await fetchCommunities()
+    const { communities, error } = await fetchAllCommunities(myId)
     setState({ communities: error ? [] : communities, error })
   }
 
   useEffect(() => { load() }, [])
 
-  const joined = state.communities?.filter((c) => c.joined_by_me) || []
-  const suggested = state.communities?.filter((c) => !c.joined_by_me) || []
-  const filteredSuggested = suggested.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()))
+  const mine = state.communities?.filter((c) => c.joined_by_me) || []
+  const discover = state.communities?.filter((c) => !c.joined_by_me) || []
+  const search = query.trim().toLowerCase()
+  const matches = (c: Community) =>
+    c.name.toLowerCase().includes(search) ||
+    c.description.toLowerCase().includes(search) ||
+    c.category.toLowerCase().includes(search) ||
+    c.location.toLowerCase().includes(search)
+  const shownMine = mine.filter(matches)
+  const shownDiscover = discover.filter(matches)
 
   return (
     <>
       {node}
       <PageHeader title="Communities" subtitle="Belong somewhere" action={<button className="icon-button blue" onClick={() => setCreateOpen(true)} aria-label="Create community"><Icon name="plus" /></button>} />
       <main className="screen-content">
-        <label className="search-box"><Icon name="search" size={20} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search communities" /></label>
+        <div className="feed-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'groups'} className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}>Groups</button>
+          <button role="tab" aria-selected={tab === 'pages'} className={tab === 'pages' ? 'active' : ''} onClick={() => setTab('pages')}>Pages</button>
+        </div>
+        <label className="search-box"><Icon name="search" size={20} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search communities by name, topic or city" /></label>
 
         {state.error && <ErrorBlock message={state.error} onRetry={load} />}
         {state.communities === null && !state.error && <LoadingBlock label="Loading communities…" />}
 
-        {joined.length > 0 && (
-          <section className="joined-banner">
-            <div className="stacked-avatars">
-              {joined.slice(0, 3).map((c) => <Avatar key={c.id} src={c.image_url} name={c.name} size={35} />)}
-            </div>
-            <div><strong>Your communities</strong><span>{joined.length} joined</span></div>
-          </section>
-        )}
-
-        {filteredSuggested.length > 0 && (
+        {tab === 'groups' ? (
           <>
-            <div className="section-title"><div><p className="eyebrow">DISCOVER</p><h2>Suggested for you</h2></div></div>
-            <section className="community-list">
-              {filteredSuggested.map((community) => (
-                <div key={community.id}>
-                  <CommunityRow community={community} onOpen={onOpenCommunity} />
-                </div>
-              ))}
+            {shownMine.length > 0 && (
+              <>
+                <div className="section-title"><div><p className="eyebrow">YOUR COMMUNITIES</p><h2>Groups you belong to</h2></div></div>
+                <section className="community-grid">
+                  {shownMine.map((community) => <CommunityCard key={community.id} community={community} onOpen={onOpenCommunity} joined />)}
+                </section>
+              </>
+            )}
+            <div className="section-title"><div><p className="eyebrow">DISCOVER</p><h2>Find new communities</h2></div></div>
+            <section className="community-grid">
+              {shownDiscover.map((community) => <CommunityCard key={community.id} community={community} onOpen={onOpenCommunity} />)}
             </section>
+            {state.communities !== null && shownMine.length === 0 && shownDiscover.length === 0 && (
+              <EmptyBlock title={search ? 'No matches' : 'No communities yet'} hint={search ? 'Try a different search.' : 'Create the first one with the + button.'} />
+            )}
           </>
-        )}
-
-        {state.communities !== null && joined.length === 0 && filteredSuggested.length === 0 && (
-          <EmptyBlock title="No communities yet" hint="Create the first one with the + button." />
+        ) : (
+          <EmptyBlock title="Pages are coming soon" hint="Every community on NEIGBOR is a group with a full feed, members and admin tools. Pages will use the same system soon." />
         )}
       </main>
       {createOpen && <CreateCommunityModal myId={myId} onClose={() => setCreateOpen(false)} onCreated={() => { setCreateOpen(false); load() }} showError={show} />}
@@ -63,10 +72,58 @@ export function CommunitiesScreen({ myId, onOpenCommunity }: { myId: string; onO
   )
 }
 
+async function fetchAllCommunities(myId: string): Promise<{ communities: Community[]; error: string | null }> {
+  const [communitiesRes, membershipsRes, myMembershipsRes] = await Promise.all([
+    supabase.from('communities').select('*').order('created_at', { ascending: false }),
+    supabase.from('community_members').select('community_id'),
+    supabase.from('community_members').select('community_id').eq('user_id', myId),
+  ])
+  if (communitiesRes.error) return { communities: [], error: communitiesRes.error.message }
+  const countMap = new Map<string, number>()
+  for (const m of membershipsRes.data || []) countMap.set(m.community_id, (countMap.get(m.community_id) || 0) + 1)
+  const joinedSet = new Set((myMembershipsRes.data || []).map((m) => m.community_id))
+  const list = (communitiesRes.data as Community[]).map((c) => ({
+    ...c,
+    member_count: countMap.get(c.id) || 0,
+    joined_by_me: joinedSet.has(c.id),
+  }))
+  return { communities: list, error: null }
+}
+
+export function CommunityCard({ community, onOpen, joined }: { community: Community; onOpen: (community: Community) => void; joined?: boolean }) {
+  return (
+    <button className="community-card" onClick={() => onOpen(community)}>
+      <div className="community-card-cover">
+        {community.cover_url
+          ? <img src={community.cover_url} alt="" />
+          : <div className="community-card-cover-fallback">{community.name.charAt(0).toUpperCase()}</div>}
+        {community.visibility === 'private' && <span className="community-privacy-chip"><Icon name="lock" size={11} /> Private</span>}
+      </div>
+      <div className="community-card-body">
+        <div className="community-card-head">
+          {community.image_url
+            ? <img className="community-card-avatar" src={community.image_url} alt="" />
+            : <span className="community-card-avatar avatar-fallback">{community.name.charAt(0).toUpperCase()}</span>}
+          <div><strong>{community.name}</strong><small>{community.member_count} {community.member_count === 1 ? 'member' : 'members'}{community.location ? ` · ${community.location}` : ''}</small></div>
+        </div>
+        <p className="community-card-desc">{community.description || 'No description yet.'}</p>
+        <div className="community-card-tags">
+          <span>{community.category}</span>
+          {joined && <span className="joined-chip">Joined</span>}
+        </div>
+      </div>
+    </button>
+  )
+}
+
 function CreateCommunityModal({ myId, onClose, onCreated, showError }: { myId: string; onClose: () => void; onCreated: () => void; showError: (message: string) => void }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [category, setCategory] = useState('general')
+  const [location, setLocation] = useState('')
+  const [visibility, setVisibility] = useState<'public' | 'private'>('public')
   const [image, setImage] = useState<File | null>(null)
+  const [cover, setCover] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
@@ -79,18 +136,20 @@ function CreateCommunityModal({ myId, onClose, onCreated, showError }: { myId: s
     setSubmitting(true)
     setError('')
     let imageUrl = ''
+    let coverUrl = ''
     if (image) {
       const { url, error: uploadError } = await uploadToMediaBucket(myId, image)
-      if (uploadError || !url) {
-        setSubmitting(false)
-        setError(uploadError || 'Could not upload the image')
-        return
-      }
+      if (uploadError || !url) { setSubmitting(false); setError(uploadError || 'Could not upload the profile picture'); return }
       imageUrl = url
+    }
+    if (cover) {
+      const { url, error: uploadError } = await uploadToMediaBucket(myId, cover)
+      if (uploadError || !url) { setSubmitting(false); setError(uploadError || 'Could not upload the cover photo'); return }
+      coverUrl = url
     }
     const { data, error: insertError } = await supabase
       .from('communities')
-      .insert({ name: name.trim(), description: description.trim(), image_url: imageUrl })
+      .insert({ name: name.trim(), description: description.trim(), image_url: imageUrl, cover_url: coverUrl, category, location: location.trim(), visibility })
       .select('id')
       .single()
     if (insertError || !data) {
@@ -120,10 +179,29 @@ function CreateCommunityModal({ myId, onClose, onCreated, showError }: { myId: s
           <span>Description</span>
           <textarea className="story-caption tall" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What is this community about?" />
         </label>
+        <label className="auth-field">
+          <span>Category</span>
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            {CATEGORIES.map((option) => <option key={option} value={option}>{option.charAt(0).toUpperCase() + option.slice(1)}</option>)}
+          </select>
+        </label>
+        <label className="auth-field">
+          <span>Location (city, optional)</span>
+          <input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="e.g. Lagos" />
+        </label>
+        <div className="audience-options">
+          <button type="button" className={visibility === 'public' ? 'selected' : ''} onClick={() => setVisibility('public')}><span className="selection-icon"><Icon name="globe" /></span><span><strong>Public</strong><small>Anyone can find and join</small></span></button>
+          <button type="button" className={visibility === 'private' ? 'selected' : ''} onClick={() => setVisibility('private')}><span className="selection-icon"><Icon name="lock" /></span><span><strong>Private</strong><small>Members approve requests</small></span></button>
+        </div>
         <label className="file-label">
           <input type="file" accept="image/*" hidden onChange={(event) => setImage(event.target.files?.[0] || null)} />
           <Icon name="image" size={22} />
-          <span>{image ? image.name : 'Cover image (optional)'}</span>
+          <span>{image ? image.name : 'Profile picture (optional)'}</span>
+        </label>
+        <label className="file-label">
+          <input type="file" accept="image/*" hidden onChange={(event) => setCover(event.target.files?.[0] || null)} />
+          <Icon name="image" size={22} />
+          <span>{cover ? cover.name : 'Cover photo (optional)'}</span>
         </label>
         {error && <p className="auth-error">{error}</p>}
         <button className="auth-primary" type="submit" disabled={submitting}>{submitting ? 'Creating…' : 'Create community'}</button>
@@ -139,16 +217,22 @@ export function CommunityDetailScreen({ community, myId, onBack, onOpenProfile }
   onOpenProfile: (userId: string) => void
 }) {
   const [joined, setJoined] = useState(community.joined_by_me)
+  const [myRole, setMyRole] = useState<'owner' | 'admin' | 'member' | null>(community.owner_id === myId ? 'owner' : null)
   const [posts, setPosts] = useState<CommunityPost[] | null>(null)
-  const [members, setMembers] = useState<Profile[] | null>(null)
+  const [members, setMembers] = useState<CommunityMember[] | null>(null)
+  const [requests, setRequests] = useState<JoinRequest[]>([])
+  const [tab, setTab] = useState<'feed' | 'members' | 'about'>('feed')
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
   const [error, setError] = useState('')
+  const [editOpen, setEditOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const { show, node } = useToast()
-  const isOwner = community.owner_id === myId
+  const isAdmin = myRole === 'owner' || myRole === 'admin'
+  const isOwner = myRole === 'owner'
 
-  const loadContent = async () => {
-    const [postsRes, membersRes] = await Promise.all([
+  const loadAll = async () => {
+    const [postsRes, membersRes, requestsRes, myMembershipRes] = await Promise.all([
       supabase
         .from('community_posts')
         .select('*, profiles!community_posts_user_id_fkey (id, username, full_name, avatar_url)')
@@ -158,9 +242,22 @@ export function CommunityDetailScreen({ community, myId, onBack, onOpenProfile }
         .limit(50),
       supabase
         .from('community_members')
-        .select('role, profiles!community_members_user_id_fkey (id, username, full_name, avatar_url)')
+        .select('community_id, user_id, role, created_at, profiles!community_members_user_id_fkey (id, username, full_name, avatar_url)')
         .eq('community_id', community.id)
-        .limit(50),
+        .order('created_at', { ascending: true })
+        .limit(200),
+      supabase
+        .from('community_join_requests')
+        .select('community_id, user_id, status, created_at, profiles!community_join_requests_user_id_fkey (id, username, full_name, avatar_url)')
+        .eq('community_id', community.id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('community_members')
+        .select('role')
+        .eq('community_id', community.id)
+        .eq('user_id', myId)
+        .maybeSingle(),
     ])
     if (postsRes.error) {
       setError(postsRes.error.message)
@@ -176,39 +273,87 @@ export function CommunityDetailScreen({ community, myId, onBack, onOpenProfile }
       }
       setPosts(list)
     }
-    setMembers(((membersRes.data as unknown as { role: string; profiles: Profile }[]) || []).map((m) => m.profiles))
+    setMembers((membersRes.data as unknown as CommunityMember[]) || [])
+    setRequests((requestsRes.data as unknown as JoinRequest[]) || [])
+    if (!membersRes.error) {
+      const mine = (membersRes.data as unknown as ({ role: 'owner' | 'admin' | 'member'; user_id: string })[])?.find((m) => m.user_id === myId)
+      setMyRole(mine?.role || null)
+    }
+    void myMembershipRes
   }
 
-  useEffect(() => { loadContent() }, [community.id])
+  useEffect(() => { loadAll() }, [community.id])
 
-  const toggleMembership = async () => {
-    if (isOwner) {
-      show('You own this community.', 'success')
-      return
-    }
-    if (joined) {
-      const { error } = await supabase
-        .from('community_members')
-        .delete()
-        .eq('community_id', community.id)
-        .eq('user_id', myId)
-      if (error) {
-        show(error.message)
-        return
-      }
-      setJoined(false)
-      show(`Left ${community.name}`, 'success')
-    } else {
-      const { error } = await supabase
-        .from('community_members')
-        .insert({ community_id: community.id, role: 'member' })
-      if (error) {
-        show(error.message)
-        return
-      }
+  const requestToJoin = async () => {
+    if (community.visibility === 'public') {
+      const { error } = await supabase.from('community_members').insert({ community_id: community.id, role: 'member' })
+      if (error) { show(error.message); return }
       setJoined(true)
       show(`Joined ${community.name}`, 'success')
+      return
     }
+    const { error } = await supabase
+      .from('community_join_requests')
+      .insert({ community_id: community.id, user_id: myId, status: 'pending' })
+    if (error) {
+      show(error.message.includes('duplicate') ? 'You already requested to join.' : error.message)
+      return
+    }
+    show('Request sent. A community admin will review it.', 'success')
+  }
+
+  const leave = async () => {
+    if (isOwner) { show('Owners cannot leave their own community. Delete it instead.'); return }
+    const { error } = await supabase
+      .from('community_members')
+      .delete()
+      .eq('community_id', community.id)
+      .eq('user_id', myId)
+    if (error) { show(error.message); return }
+    setJoined(false)
+    setMyRole(null)
+    show(`Left ${community.name}`, 'success')
+  }
+
+  const approve = async (userId: string) => {
+    const { error } = await supabase.rpc('approve_community_join_request', { p_community_id: community.id, p_user_id: userId })
+    if (error) { show(error.message); return }
+    setRequests((list) => list.filter((r) => r.user_id !== userId))
+    loadAll()
+    show('Request approved.', 'success')
+  }
+
+  const reject = async (userId: string) => {
+    const { error } = await supabase
+      .from('community_join_requests')
+      .delete()
+      .eq('community_id', community.id)
+      .eq('user_id', userId)
+    if (error) { show(error.message); return }
+    setRequests((list) => list.filter((r) => r.user_id !== userId))
+    show('Request rejected.')
+  }
+
+  const removeMember = async (userId: string) => {
+    const { error } = await supabase
+      .from('community_members')
+      .delete()
+      .eq('community_id', community.id)
+      .eq('user_id', userId)
+    if (error) { show(error.message); return }
+    setMembers((list) => (list || []).filter((m) => m.user_id !== userId))
+    show('Member removed.', 'success')
+  }
+
+  const makeAdmin = async (userId: string, admin: boolean) => {
+    const { error } = await supabase
+      .from('community_members')
+      .update({ role: admin ? 'admin' : 'member' })
+      .eq('community_id', community.id)
+      .eq('user_id', userId)
+    if (error) { show(error.message); return }
+    setMembers((list) => (list || []).map((m) => (m.user_id === userId ? { ...m, role: admin ? 'admin' : 'member' } : m)))
+    show(admin ? 'Moderator appointed.' : 'Moderator removed.', 'success')
   }
 
   const publish = async (event: React.FormEvent) => {
@@ -229,62 +374,237 @@ export function CommunityDetailScreen({ community, myId, onBack, onOpenProfile }
     setDraft('')
   }
 
+  const deletePost = async (post: CommunityPost) => {
+    const { error } = await supabase.from('community_posts').delete().eq('id', post.id)
+    if (error) { show(error.message); return }
+    setPosts((list) => (list || []).filter((p) => p.id !== post.id))
+    show('Post removed.', 'success')
+  }
+
   return (
     <>
       {node}
-      <PageHeader title={community.name} subtitle={`${community.member_count} members`} onBack={onBack} />
+      <PageHeader title={community.name} subtitle={`${community.member_count} members · ${community.visibility}`} onBack={onBack} />
       <main className="screen-content">
-        <section className="joined-banner">
-          {community.image_url && <img className="community-thumb" src={community.image_url} alt="" />}
-          <div><strong>About</strong><span>{community.description || 'No description yet.'}</span></div>
-          <button className={joined ? 'joined' : ''} onClick={toggleMembership}>{isOwner ? 'Owner' : joined ? 'Joined' : 'Join'}</button>
-        </section>
-        <section className="form-section">
-          <div className="section-title"><h2>Members</h2></div>
-          <div className="member-strip">
-            {members === null && <LoadingBlock label="Loading members…" />}
-            {members?.slice(0, 10).map((member) => (
-              <button key={member.id} onClick={() => onOpenProfile(member.id)}>
-                <Avatar src={member.avatar_url} name={member.full_name} size={44} />
-                <small>{member.full_name?.split(' ')[0]}</small>
-              </button>
-            ))}
+        <section className="community-hero">
+          <div className="community-hero-cover">
+            {community.cover_url
+              ? <img src={community.cover_url} alt="" />
+              : <div className="community-hero-cover-fallback">{community.name.charAt(0).toUpperCase()}</div>}
+          </div>
+          <div className="community-hero-head">
+            {community.image_url
+              ? <img className="community-hero-avatar" src={community.image_url} alt="" />
+              : <span className="community-hero-avatar avatar-fallback">{community.name.charAt(0).toUpperCase()}</span>}
+            <div><strong>{community.name}</strong><small>{community.description || 'No description yet.'}</small></div>
+          </div>
+          <div className="community-hero-actions">
+            {joined
+              ? <button className={isOwner ? 'edit-button' : 'edit-button joined'} onClick={leave}>{isOwner ? 'You own this' : 'Leave'}</button>
+              : <button className="edit-button primary" onClick={requestToJoin}>{community.visibility === 'public' ? 'Join' : 'Request to join'}</button>}
+            {isAdmin && <button className="edit-button" onClick={() => setEditOpen(true)}>Edit community</button>}
+            {isOwner && <button className="edit-button danger-outline" onClick={() => setConfirmDelete(true)}>Delete</button>}
           </div>
         </section>
-        <section className="form-section">
-          <div className="section-title"><h2>Posts</h2></div>
-          {joined ? (
-            <form className="comment-form community-composer" onSubmit={publish}>
-              <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Share something with the community…" />
-              <button type="submit" disabled={posting || !draft.trim()}><Icon name="send" size={17} /></button>
-            </form>
-          ) : (
-            <EmptyBlock title="Join to post" hint="Join this community to publish posts." />
-          )}
-          {error && <ErrorBlock message={error} onRetry={loadContent} />}
-          {posts === null && !error && <LoadingBlock label="Loading posts…" />}
-          {posts?.map((post) => (
-            <article className="post-card" key={post.id}>
-              <div className="post-meta">
-                <button onClick={() => onOpenProfile(post.user_id)}><Avatar src={post.profiles?.avatar_url} name={post.profiles?.full_name} size={44} /></button>
-                <div className="post-author"><strong>{post.profiles?.full_name}</strong><span>{timeAgo(post.created_at)}</span></div>
-                {post.user_id === myId && (
-                  <button
-                    className="more-button"
-                    aria-label="Delete post"
-                    onClick={async () => {
-                      await supabase.from('community_posts').delete().eq('id', post.id)
-                      setPosts((list) => (list || []).filter((p) => p.id !== post.id))
-                    }}
-                  ><Icon name="trash" size={17} /></button>
+
+        {!joined && community.visibility === 'private' && (
+          <p className="field-hint">This is a private community. Your request to join will be reviewed by an admin. Posts and members stay hidden until you are approved.</p>
+        )}
+
+        {isAdmin && requests.length > 0 && (
+          <section className="form-section">
+            <div className="section-title"><div><p className="eyebrow">ADMIN</p><h2>Join requests ({requests.length})</h2></div></div>
+            {requests.map((request) => (
+              <div className="setting-row" key={request.user_id}>
+                <div><strong>{request.profiles?.full_name || 'Member'}</strong><small>@{request.profiles?.username || 'unknown'}</small></div>
+                <button className="settings-save small" onClick={() => approve(request.user_id)}>Approve</button>
+                <button className="settings-save small ghost" onClick={() => reject(request.user_id)}>Reject</button>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <div className="profile-tabs">
+          <button className={tab === 'feed' ? 'active' : ''} onClick={() => setTab('feed')}>Feed</button>
+          <button className={tab === 'members' ? 'active' : ''} onClick={() => setTab('members')}>Members</button>
+          <button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}>About</button>
+        </div>
+
+        {tab === 'feed' && (
+          <section className="form-section">
+            {joined ? (
+              <form className="comment-form community-composer" onSubmit={publish}>
+                <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Share something with the community…" />
+                <button type="submit" disabled={posting || !draft.trim()}><Icon name="send" size={17} /></button>
+              </form>
+            ) : (
+              <EmptyBlock title="Join to post" hint={`Join ${community.name} to publish posts here.`} />
+            )}
+            {error && <ErrorBlock message={error} onRetry={loadAll} />}
+            {posts === null && !error && <LoadingBlock label="Loading posts…" />}
+            {posts?.length === 0 && !error && <EmptyBlock title="No posts yet" hint="Be the first to share something." />}
+            {posts?.map((post) => (
+              <article className="post-card" key={post.id}>
+                <div className="post-meta">
+                  <button onClick={() => onOpenProfile(post.user_id)}><Avatar src={post.profiles?.avatar_url} name={post.profiles?.full_name} size={44} /></button>
+                  <div className="post-author"><strong>{post.profiles?.full_name}</strong><span>{timeAgo(post.created_at)}</span></div>
+                  {(post.user_id === myId || isAdmin) && (
+                    <button
+                      className="more-button"
+                      aria-label="Delete post"
+                      onClick={() => deletePost(post)}
+                    ><Icon name="trash" size={17} /></button>
+                  )}
+                </div>
+                <p className="post-copy">{post.body}</p>
+                {post.image_url && <img className="post-image" src={post.image_url} alt="" />}
+              </article>
+            ))}
+          </section>
+        )}
+
+        {tab === 'members' && (
+          <section className="form-section">
+            <div className="section-title"><div><p className="eyebrow">COMMUNITY</p><h2>Members ({members?.length || 0})</h2></div></div>
+            {members === null && <LoadingBlock label="Loading members…" />}
+            {members?.map((member) => (
+              <div className="setting-row" key={member.user_id}>
+                <button className="member-row" onClick={() => onOpenProfile(member.user_id)}>
+                  <Avatar src={member.profiles?.avatar_url} name={member.profiles?.full_name} size={38} />
+                  <div><strong>{member.profiles?.full_name || 'Member'}</strong><small>@{member.profiles?.username || 'unknown'} · {member.role}</small></div>
+                </button>
+                {isAdmin && member.user_id !== myId && member.role !== 'owner' && (
+                  <>
+                    <button className="settings-save small ghost" onClick={() => makeAdmin(member.user_id, member.role !== 'admin')}>
+                      {member.role === 'admin' ? 'Remove mod' : 'Make mod'}
+                    </button>
+                    <button className="settings-save small danger" onClick={() => removeMember(member.user_id)}>Remove</button>
+                  </>
                 )}
               </div>
-              <p className="post-copy">{post.body}</p>
-              {post.image_url && <img className="post-image" src={post.image_url} alt="" />}
-            </article>
-          ))}
-        </section>
+            ))}
+          </section>
+        )}
+
+        {tab === 'about' && (
+          <section className="about-panel">
+            <p><strong>Category</strong><span>{community.category.charAt(0).toUpperCase() + community.category.slice(1)}</span></p>
+            <p><strong>Location</strong><span>{community.location || 'Not specified'}</span></p>
+            <p><strong>Visibility</strong><span>{community.visibility === 'public' ? 'Public — anyone can find and join' : 'Private — members approve join requests'}</span></p>
+            <p><strong>Description</strong><span>{community.description || 'No description yet.'}</span></p>
+            <p><strong>Created</strong><span>{new Date(community.created_at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</span></p>
+          </section>
+        )}
       </main>
+
+      {editOpen && (
+        <EditCommunityModal
+          community={community}
+          myId={myId}
+          isAdmin={isAdmin}
+          onClose={() => setEditOpen(false)}
+          onSaved={() => { setEditOpen(false); loadAll() }}
+          showError={show}
+        />
+      )}
+      {confirmDelete && (
+        <ActionModal title="Delete community?" onClose={() => setConfirmDelete(false)}>
+          <p className="modal-note">This permanently deletes {community.name}, its posts and its member list. This cannot be undone.</p>
+          <div className="modal-actions">
+            <button className="settings-save ghost" onClick={() => setConfirmDelete(false)}>Cancel</button>
+            <button
+              className="settings-save danger"
+              onClick={async () => {
+                const { error } = await supabase.from('communities').delete().eq('id', community.id)
+                if (error) { show(error.message); return }
+                setConfirmDelete(false)
+                onBack()
+              }}
+            >Delete</button>
+          </div>
+        </ActionModal>
+      )}
     </>
+  )
+}
+
+function EditCommunityModal({ community, myId, isAdmin, onClose, onSaved, showError }: {
+  community: Community
+  myId: string
+  isAdmin: boolean
+  onClose: () => void
+  onSaved: () => void
+  showError: (message: string) => void
+}) {
+  const [name, setName] = useState(community.name)
+  const [description, setDescription] = useState(community.description)
+  const [category, setCategory] = useState(community.category)
+  const [location, setLocation] = useState(community.location)
+  const [visibility, setVisibility] = useState<'public' | 'private'>(community.visibility)
+  const [image, setImage] = useState<File | null>(null)
+  const [cover, setCover] = useState<File | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (name.trim().length < 3) { setError('Community name must be at least 3 characters.'); return }
+    setSaving(true)
+    setError('')
+    const updates: Record<string, string> = {
+      name: name.trim(),
+      description: description.trim(),
+      category,
+      location: location.trim(),
+      visibility,
+    }
+    if (image) {
+      const { url, error: uploadError } = await uploadToMediaBucket(myId, image)
+      if (uploadError || !url) { setSaving(false); setError(uploadError || 'Could not upload the profile picture'); return }
+      updates.image_url = url
+    }
+    if (cover) {
+      const { url, error: uploadError } = await uploadToMediaBucket(myId, cover)
+      if (uploadError || !url) { setSaving(false); setError(uploadError || 'Could not upload the cover photo'); return }
+      updates.cover_url = url
+    }
+    const { error: updateError } = await supabase.from('communities').update(updates).eq('id', community.id)
+    setSaving(false)
+    if (updateError) { setError(updateError.message); return }
+    onSaved()
+  }
+
+  return (
+    <ActionModal title="Edit community" onClose={onClose}>
+      <form className="story-form" onSubmit={submit}>
+        <label className="auth-field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label className="auth-field"><span>Description</span><textarea className="story-caption tall" value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+        <label className="auth-field">
+          <span>Category</span>
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            {CATEGORIES.map((option) => <option key={option} value={option}>{option.charAt(0).toUpperCase() + option.slice(1)}</option>)}
+          </select>
+        </label>
+        <label className="auth-field"><span>Location (city)</span><input value={location} onChange={(event) => setLocation(event.target.value)} /></label>
+        {isAdmin && (
+          <div className="audience-options">
+            <button type="button" className={visibility === 'public' ? 'selected' : ''} onClick={() => setVisibility('public')}><span className="selection-icon"><Icon name="globe" /></span><span><strong>Public</strong><small>Anyone can join</small></span></button>
+            <button type="button" className={visibility === 'private' ? 'selected' : ''} onClick={() => setVisibility('private')}><span className="selection-icon"><Icon name="lock" /></span><span><strong>Private</strong><small>Approval required</small></span></button>
+          </div>
+        )}
+        <label className="file-label">
+          <input type="file" accept="image/*" hidden onChange={(event) => setImage(event.target.files?.[0] || null)} />
+          <Icon name="image" size={22} />
+          <span>{image ? image.name : 'Change profile picture'}</span>
+        </label>
+        <label className="file-label">
+          <input type="file" accept="image/*" hidden onChange={(event) => setCover(event.target.files?.[0] || null)} />
+          <Icon name="image" size={22} />
+          <span>{cover ? cover.name : 'Change cover photo'}</span>
+        </label>
+        {error && <p className="auth-error">{error}</p>}
+        <button className="auth-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+      </form>
+    </ActionModal>
   )
 }
