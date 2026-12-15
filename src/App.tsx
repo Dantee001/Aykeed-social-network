@@ -76,8 +76,7 @@ function AppInner() {
     return (
       <div className="app-canvas">
         <div className="phone-shell">
-          <div className="status-bar"><span>9:41</span><div><span className="signal">▮▮▮</span><span>5G</span><span className="battery">82</span></div></div>
-          {node}
+            {node}
           {authView === 'login' && (
             <LoginScreen
               navigateAuth={setAuthView}
@@ -120,7 +119,6 @@ function AppInner() {
   return (
     <div className="app-canvas">
       <div className="phone-shell">
-        <div className="status-bar"><span>9:41</span><div><span className="signal">▮▮▮</span><span>5G</span><span className="battery">82</span></div></div>
         {node}
         {screen === 'home' && (
           <HomeScreen

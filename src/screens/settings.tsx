@@ -1,23 +1,18 @@
 import { useState, useEffect } from 'react'
-import { Icon } from '../lib/icons'
+import { Icon, type IconName } from '../lib/icons'
 import { supabase, type Profile } from '../lib/supabase'
 import { uploadToMediaBucket } from '../lib/data'
-import { PageHeader, Avatar, LoadingBlock, ErrorBlock, useToast } from '../components/shared'
+import { PageHeader, Avatar, LoadingBlock, useToast } from '../components/shared'
 
-type SettingGroup = {
-  title: string
-  icon: 'users' | 'pin' | 'globe' | 'shield' | 'bell' | 'lock'
-  subtitle: string
-  content: 'profile' | 'location' | 'privacy' | 'notifications' | 'security' | 'communities'
-}
+type Section = 'profile' | 'location' | 'communities' | 'privacy' | 'notifications' | 'security'
 
-const groups: SettingGroup[] = [
-  { title: 'Profile', icon: 'users', subtitle: 'Personal details and bio', content: 'profile' },
-  { title: 'Location', icon: 'pin', subtitle: 'Current and preferred places', content: 'location' },
-  { title: 'My Communities', icon: 'globe', subtitle: 'Memberships', content: 'communities' },
-  { title: 'Privacy', icon: 'shield', subtitle: 'Visibility and blocked accounts', content: 'privacy' },
-  { title: 'Notifications', icon: 'bell', subtitle: 'Push, email and community alerts', content: 'notifications' },
-  { title: 'Account & Security', icon: 'lock', subtitle: 'Password and login activity', content: 'security' },
+const SECTIONS: { key: Section; title: string; icon: IconName; subtitle: string }[] = [
+  { key: 'profile', title: 'Profile', icon: 'users', subtitle: 'Name, bio and profile picture' },
+  { key: 'location', title: 'Location', icon: 'pin', subtitle: 'Current and preferred places' },
+  { key: 'communities', title: 'My Communities', icon: 'globe', subtitle: 'Communities you belong to' },
+  { key: 'privacy', title: 'Privacy', icon: 'shield', subtitle: 'Visibility and blocked accounts' },
+  { key: 'notifications', title: 'Notifications', icon: 'bell', subtitle: 'Choose what you are alerted about' },
+  { key: 'security', title: 'Account & Security', icon: 'lock', subtitle: 'Password and active sessions' },
 ]
 
 export function SettingsScreen({ profile, myId, onBack, onLogout, onProfileSaved, showError }: {
@@ -28,9 +23,22 @@ export function SettingsScreen({ profile, myId, onBack, onLogout, onProfileSaved
   onProfileSaved: () => Promise<void>
   showError: (message: string) => void
 }) {
-  const [open, setOpen] = useState('Profile')
+  const [section, setSection] = useState<Section | null>(null)
+
   if (!profile) {
     return <><PageHeader title="Settings" onBack={onBack} /><main className="screen-content"><LoadingBlock label="Loading settings…" /></main></>
+  }
+
+  if (section) {
+    const active = SECTIONS.find((s) => s.key === section)!
+    return (
+      <>
+        <PageHeader title={active.title} subtitle={active.subtitle} onBack={() => setSection(null)} />
+        <main className="screen-content settings-screen">
+          <SectionPage section={section} profile={profile} myId={myId} onLogout={onLogout} onProfileSaved={onProfileSaved} showError={showError} />
+        </main>
+      </>
+    )
   }
 
   return (
@@ -42,43 +50,36 @@ export function SettingsScreen({ profile, myId, onBack, onLogout, onProfileSaved
           <div><strong>{profile.full_name}</strong><span>{profile.email}</span></div>
           <span className="pro-badge">PRO</span>
         </div>
-        <section className="accordion">
-          {groups.map((group) => (
-            <article className={open === group.title ? 'accordion-item open' : 'accordion-item'} key={group.title}>
-              <button onClick={() => setOpen(open === group.title ? '' : group.title)}>
-                <span className="settings-icon"><Icon name={group.icon} size={20} /></span>
-                <span><strong>{group.title}</strong><small>{group.subtitle}</small></span>
-                <Icon name="chevron" size={19} />
-              </button>
-              {open === group.title && (
-                <div className="accordion-panel">
-                  <GroupContent group={group} profile={profile} myId={myId} onLogout={onLogout} onProfileSaved={onProfileSaved} showError={showError} />
-                </div>
-              )}
-            </article>
+        <section className="settings-nav">
+          {SECTIONS.map((item) => (
+            <button key={item.key} onClick={() => setSection(item.key)}>
+              <span className="settings-icon"><Icon name={item.icon} size={20} /></span>
+              <span><strong>{item.title}</strong><small>{item.subtitle}</small></span>
+              <Icon name="chevron" size={19} />
+            </button>
           ))}
         </section>
-        <button className="signout-button" onClick={onLogout}>Sign out</button>
+        <button className="signout-button" onClick={onLogout}><Icon name="logout" size={16} /> Sign out</button>
         <p className="version">AYKEED · Version 1.0.0</p>
       </main>
     </>
   )
 }
 
-function GroupContent({ group, profile, myId, onLogout, onProfileSaved, showError }: {
-  group: SettingGroup
+function SectionPage({ section, profile, myId, onLogout, onProfileSaved, showError }: {
+  section: Section
   profile: Profile
   myId: string
   onLogout: () => void
   onProfileSaved: () => Promise<void>
   showError: (message: string) => void
 }) {
-  switch (group.content) {
+  switch (section) {
     case 'profile': return <ProfileSettings profile={profile} myId={myId} onSaved={onProfileSaved} showError={showError} />
     case 'location': return <LocationSettings profile={profile} myId={myId} onSaved={onProfileSaved} showError={showError} />
     case 'privacy': return <PrivacySettings profile={profile} myId={myId} onSaved={onProfileSaved} showError={showError} />
     case 'notifications': return <NotificationSettings profile={profile} myId={myId} onSaved={onProfileSaved} showError={showError} />
-    case 'security': return <SecuritySettings onLogout={onLogout} showError={showError} />
+    case 'security': return <SecuritySettings profile={profile} onLogout={onLogout} showError={showError} />
     case 'communities': return <CommunitySettings myId={myId} showError={showError} />
   }
 }
@@ -88,6 +89,7 @@ function ProfileSettings({ profile, myId, onSaved, showError }: { profile: Profi
   const [bio, setBio] = useState(profile.bio)
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
+  const { show, node } = useToast()
 
   const save = async () => {
     setSaving(true)
@@ -101,17 +103,19 @@ function ProfileSettings({ profile, myId, onSaved, showError }: { profile: Profi
     setSaving(false)
     if (error) { showError(error.message); return }
     await onSaved()
+    show('Profile saved.', 'success')
   }
 
   return (
     <div className="settings-form">
+      {node}
       <label className="file-label">
         <input type="file" accept="image/*" hidden onChange={(event) => setAvatarFile(event.target.files?.[0] || null)} />
         <Icon name="camera" size={20} /><span>{avatarFile ? avatarFile.name : 'Change profile picture'}</span>
       </label>
       <label className="auth-field"><span>Full name</span><input value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
       <label className="auth-field"><span>Bio</span><textarea className="story-caption tall" value={bio} onChange={(event) => setBio(event.target.value)} /></label>
-      <button className="settings-save" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+      <button className="settings-save" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
     </div>
   )
 }
@@ -121,8 +125,13 @@ function LocationSettings({ profile, myId, onSaved, showError }: { profile: Prof
   const [city, setCity] = useState(profile.city)
   const [country, setCountry] = useState(profile.country)
   const [detecting, setDetecting] = useState(false)
+  const { show, node } = useToast()
 
   const detect = async () => {
+    if (!navigator.geolocation) {
+      showError('Location is not available on this device or browser.')
+      return
+    }
     setDetecting(true)
     try {
       const position = await new Promise<GeolocationPosition>((resolve, reject) => {
@@ -138,12 +147,16 @@ function LocationSettings({ profile, myId, onSaved, showError }: { profile: Prof
       const nextCountry = address.country || country
       setCity(nextCity)
       setCountry(nextCountry)
-      await supabase.from('profiles').update({ city: nextCity, country: nextCountry }).eq('id', myId)
+      const { error } = await supabase.from('profiles').update({ city: nextCity, country: nextCountry }).eq('id', myId)
+      if (error) throw new Error(error.message)
       await onSaved()
+      show('Location detected and saved.', 'success')
     } catch (err) {
-      showError(err instanceof GeolocationPositionError && err.code === err.PERMISSION_DENIED
-        ? 'Location permission was denied.'
-        : 'Could not detect your location.')
+      if (err instanceof GeolocationPositionError && err.code === err.PERMISSION_DENIED) {
+        showError('Location permission was denied. Allow access in your browser settings and try again.')
+      } else {
+        showError(err instanceof Error && err.message ? err.message : 'Could not detect your location.')
+      }
     }
     setDetecting(false)
   }
@@ -151,7 +164,7 @@ function LocationSettings({ profile, myId, onSaved, showError }: { profile: Prof
   const saveSharing = async (value: 'off' | 'city') => {
     setSharing(value)
     const { error } = await supabase.from('profiles').update({ location_sharing: value }).eq('id', myId)
-    if (error) { showError(error.message); return }
+    if (error) { setSharing(profile.location_sharing); showError(error.message); return }
     await onSaved()
   }
 
@@ -159,13 +172,15 @@ function LocationSettings({ profile, myId, onSaved, showError }: { profile: Prof
     const { error } = await supabase.from('profiles').update({ city: city.trim(), country: country.trim() }).eq('id', myId)
     if (error) { showError(error.message); return }
     await onSaved()
+    show('Location saved.', 'success')
   }
 
   return (
     <div className="settings-form">
+      {node}
       <div className="setting-row">
         <div><strong>Location sharing</strong><small>{sharing === 'city' ? 'Other members see your city and country only.' : 'You are hidden from location-based discovery.'}</small></div>
-        <button className={sharing === 'city' ? 'toggle on' : 'toggle'} onClick={() => saveSharing(sharing === 'city' ? 'off' : 'city')} aria-label="Toggle location sharing">
+        <button className={sharing === 'city' ? 'toggle on' : 'toggle'} onClick={() => saveSharing(sharing === 'city' ? 'off' : 'city')} aria-label="Toggle location sharing" aria-pressed={sharing === 'city'}>
           <span />
         </button>
       </div>
@@ -200,7 +215,7 @@ function PrivacySettings({ profile, myId, onSaved, showError }: { profile: Profi
   const saveVisibility = async (value: 'public' | 'private') => {
     setVisibility(value)
     const { error } = await supabase.from('profiles').update({ visibility: value }).eq('id', myId)
-    if (error) { showError(error.message); return }
+    if (error) { setVisibility(profile.visibility); showError(error.message); return }
     await onSaved()
   }
 
@@ -214,7 +229,7 @@ function PrivacySettings({ profile, myId, onSaved, showError }: { profile: Profi
     <div className="settings-form">
       <div className="setting-row">
         <div><strong>Private account</strong><small>Only approved followers see your posts.</small></div>
-        <button className={visibility === 'private' ? 'toggle on' : 'toggle'} onClick={() => saveVisibility(visibility === 'private' ? 'public' : 'private')} aria-label="Toggle private account">
+        <button className={visibility === 'private' ? 'toggle on' : 'toggle'} onClick={() => saveVisibility(visibility === 'private' ? 'public' : 'private')} aria-label="Toggle private account" aria-pressed={visibility === 'private'}>
           <span />
         </button>
       </div>
@@ -238,7 +253,7 @@ function NotificationSettings({ profile, myId, onSaved, showError }: { profile: 
     const next = { ...prefs, [key]: !prefs[key] }
     setPrefs(next)
     const { error } = await supabase.from('profiles').update({ notification_prefs: next }).eq('id', myId)
-    if (error) { showError(error.message); return }
+    if (error) { setPrefs(prefs); showError(error.message); return }
     await onSaved()
   }
 
@@ -255,35 +270,89 @@ function NotificationSettings({ profile, myId, onSaved, showError }: { profile: 
       {rows.map((row) => (
         <div className="setting-row" key={row.key}>
           <div><strong>{row.label}</strong><small>{row.hint}</small></div>
-          <button className={prefs[row.key] ? 'toggle on' : 'toggle'} onClick={() => toggle(row.key)} aria-label={`Toggle ${row.label}`}><span /></button>
+          <button className={prefs[row.key] ? 'toggle on' : 'toggle'} onClick={() => toggle(row.key)} aria-label={`Toggle ${row.label}`} aria-pressed={Boolean(prefs[row.key])}><span /></button>
         </div>
       ))}
     </div>
   )
 }
 
-function SecuritySettings({ onLogout, showError }: { onLogout: () => void; showError: (message: string) => void }) {
-  const [password, setPassword] = useState('')
+function SecuritySettings({ profile, onLogout, showError }: { profile: Profile; onLogout: () => void; showError: (message: string) => void }) {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [showCurrent, setShowCurrent] = useState(false)
+  const [showNext, setShowNext] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [signingOutOthers, setSigningOutOthers] = useState(false)
+  const { show, node } = useToast()
 
   const changePassword = async () => {
-    if (password.length < 8) {
-      showError('Password must be at least 8 characters.')
+    if (next.length < 8 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) {
+      showError('New password needs at least 8 characters, including a letter and a number.')
+      return
+    }
+    if (next !== confirm) {
+      showError('New passwords do not match.')
       return
     }
     setSaving(true)
-    const { error } = await supabase.auth.updateUser({ password })
+    const reauth = await supabase.auth.signInWithPassword({ email: profile.email || '', password: current })
+    if (reauth.error) {
+      setSaving(false)
+      showError('Your current password is not correct.')
+      return
+    }
+    const { error } = await supabase.auth.updateUser({ password: next })
     setSaving(false)
     if (error) { showError(error.message); return }
-    setPassword('')
-    showError('Password updated.')
+    setCurrent('')
+    setNext('')
+    setConfirm('')
+    show('Password updated.', 'success')
+  }
+
+  const signOutOthers = async () => {
+    setSigningOutOthers(true)
+    const { error } = await supabase.auth.signOut({ scope: 'others' })
+    setSigningOutOthers(false)
+    if (error) { showError(error.message); return }
+    show('Signed out on all other devices.', 'success')
   }
 
   return (
     <div className="settings-form">
-      <label className="auth-field"><span>New password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" minLength={8} /></label>
-      <button className="settings-save" onClick={changePassword} disabled={saving || !password}>{saving ? 'Updating…' : 'Change password'}</button>
-      <button className="signout-button inline" onClick={onLogout}><Icon name="logout" size={16} /> Sign out</button>
+      {node}
+      <p className="field-hint section-label">Password and login</p>
+      <label className="auth-field">
+        <span>Current password</span>
+        <span className="password-input">
+          <input type={showCurrent ? 'text' : 'password'} value={current} onChange={(event) => setCurrent(event.target.value)} autoComplete="current-password" />
+          <button type="button" onClick={() => setShowCurrent(!showCurrent)} aria-label={showCurrent ? 'Hide password' : 'Show password'}><Icon name="eye" size={16} /></button>
+        </span>
+      </label>
+      <label className="auth-field">
+        <span>New password</span>
+        <span className="password-input">
+          <input type={showNext ? 'text' : 'password'} value={next} onChange={(event) => setNext(event.target.value)} placeholder="At least 8 characters" autoComplete="new-password" />
+          <button type="button" onClick={() => setShowNext(!showNext)} aria-label={showNext ? 'Hide password' : 'Show password'}><Icon name="eye" size={16} /></button>
+        </span>
+      </label>
+      <label className="auth-field"><span>Confirm new password</span><input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" /></label>
+      <button className="settings-save" onClick={changePassword} disabled={saving || !current || !next || !confirm}>{saving ? 'Updating…' : 'Change password'}</button>
+
+      <p className="field-hint section-label">Account recovery</p>
+      <div className="setting-row">
+        <div><strong>Recovery email</strong><small>{profile.email || 'No email on file.'}</small></div>
+      </div>
+      <p className="field-hint">Password reset links are sent to this address. To change it, contact support from a signed-in account.</p>
+
+      <p className="field-hint section-label">Security activity</p>
+      <div className="setting-row">
+        <div><strong>Active sessions</strong><small>AYKEED keeps you signed in on this device. Other browser sessions can be ended below.</small></div>
+      </div>
+      <button className="settings-save ghost" onClick={signOutOthers} disabled={signingOutOthers}>{signingOutOthers ? 'Signing out…' : 'Sign out other sessions'}</button>
+      <p className="field-hint">Two-factor authentication and per-device session lists are not offered by the sign-in provider yet, so they are not shown here.</p>
     </div>
   )
 }

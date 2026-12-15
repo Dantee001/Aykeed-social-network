@@ -139,12 +139,14 @@ export function CreateAccountScreen({ navigateAuth, onRegistered, onError }: {
     setSubmitting(true)
     setError('')
 
-    const { data: existing } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('username', username)
-      .maybeSingle()
-    if (existing) {
+    const { data: available, error: checkError } = await supabase
+      .rpc('check_username_available', { p_username: username })
+    if (checkError) {
+      setSubmitting(false)
+      setError('We could not verify that username. Please try again.')
+      return
+    }
+    if (available === false) {
       setSubmitting(false)
       setError('That username is already taken.')
       return

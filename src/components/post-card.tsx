@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import type { IconName } from '../lib/icons'
 import { Icon } from '../lib/icons'
 import type { Post, Comment, Profile } from '../lib/supabase'
 import { supabase } from '../lib/supabase'
 import { toggleLike, timeAgo, fetchComments } from '../lib/data'
-import { Avatar, ErrorBlock, EmptyBlock, LoadingBlock, useToast } from './shared'
+import { Avatar, ErrorBlock, EmptyBlock, LoadingBlock, useToast, ActionModal } from './shared'
 
 export function PostCard({ post, myId, onOpenProfile, onUpdate }: {
   post: Post
@@ -16,8 +16,60 @@ export function PostCard({ post, myId, onOpenProfile, onUpdate }: {
   const [likeCount, setLikeCount] = useState(post.like_count)
   const [busy, setBusy] = useState(false)
   const [showComments, setShowComments] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const [deleted, setDeleted] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editText, setEditText] = useState(post.caption)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportReason, setReportReason] = useState('')
+  const [reporting, setReporting] = useState(false)
+  const [saved, setSaved] = useState<boolean | null>(null)
   const { show, node } = useToast()
   const author = post.profiles
+  const isMine = post.user_id === myId
+
+  useEffect(() => {
+    let cancelled = false
+    supabase
+      .from('saved_posts')
+      .select('post_id')
+      .eq('user_id', myId)
+      .eq('post_id', post.id)
+      .maybeSingle()
+      .then(({ data }) => { if (!cancelled) setSaved(Boolean(data)) })
+    return () => { cancelled = true }
+  }, [myId, post.id])
+
+  const toggleSave = async () => {
+    if (saved === null) return
+    if (saved) {
+      const { error } = await supabase.from('saved_posts').delete().eq('user_id', myId).eq('post_id', post.id)
+      if (error) { show('Could not unsave the post. Try again.'); return }
+      setSaved(false)
+      show('Removed from saved.', 'success')
+    } else {
+      const { error } = await supabase.from('saved_posts').insert({ post_id: post.id })
+      if (error) { show('Could not save the post. Try again.'); return }
+      setSaved(true)
+      show('Post saved.', 'success')
+    }
+  }
+
+  const copyLink = async () => {
+    const url = `${window.location.origin}/?post=${post.id}`
+    try {
+      await navigator.clipboard.writeText(url)
+      show('Link copied.', 'success')
+    } catch {
+      show('Could not copy the link on this device.')
+    }
+  }
+
+  if (hidden || deleted) return null
 
   const onLike = async () => {
     if (busy) return
@@ -45,9 +97,30 @@ export function PostCard({ post, myId, onOpenProfile, onUpdate }: {
         </button>
         <div className="post-author">
           <strong>{author?.full_name || 'Member'}</strong>
-          <span>{author?.city ? `${author.city}${author.country ? `, ${author.country}` : ''} · ` : ''}{timeAgo(post.created_at)}</span>
+          <span>{author?.city ? `${author.city}${author.country ? `, ${author.country}` : ''} · ` : ''}{timeAgo(post.created_at)}{post.audience === 'local' ? ' · Local' : ''}</span>
         </div>
-        <button className="more-button" aria-label="More options"><Icon name="more" /></button>
+        {menuOpen && (
+          <>
+            <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
+            <div className="post-menu">
+              {isMine && (
+                <>
+                  <button onClick={() => { setMenuOpen(false); setEditOpen(true) }}><Icon name="edit" size={16} /> Edit post</button>
+                  <button className="danger" onClick={() => { setMenuOpen(false); setConfirmDelete(true) }}><Icon name="trash" size={16} /> Delete post</button>
+                </>
+              )}
+              <button onClick={() => { setMenuOpen(false); toggleSave() }}><Icon name="check" size={16} /> {saved === true ? 'Unsave post' : 'Save post'}</button>
+              <button onClick={() => { setMenuOpen(false); copyLink() }}><Icon name="send" size={16} /> Copy post link</button>
+              {!isMine && (
+                <>
+                  <button onClick={() => { setMenuOpen(false); setHidden(true) }}><Icon name="eye" size={16} /> Hide post</button>
+                  <button className="danger" onClick={() => { setMenuOpen(false); setReportOpen(true) }}><Icon name="flag" size={16} /> Report post</button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+        <button className="more-button" aria-label="More options" onClick={() => setMenuOpen(!menuOpen)}><Icon name="more" /></button>
       </div>
       {post.city && <div className="location-chip"><Icon name="pin" size={13} />{post.city}{post.country ? `, ${post.country}` : ''}</div>}
       {post.caption && <p className="post-copy">{post.caption}</p>}
@@ -64,6 +137,93 @@ export function PostCard({ post, myId, onOpenProfile, onUpdate }: {
         <ShareButton post={post} />
       </div>
       {showComments && <CommentsPanel postId={post.id} myId={myId} onCountChange={(count) => onUpdate({ ...post, comment_count: count })} />}
+      {editOpen && (
+        <ActionModal title="Edit post" onClose={() => setEditOpen(false)}>
+          <form
+            className="story-form"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              if (!editText.trim()) return
+              setSavingEdit(true)
+              const { error } = await supabase.from('posts').update({ caption: editText.trim() }).eq('id', post.id)
+              setSavingEdit(false)
+              if (error) { show('Could not update the post. Try again.'); return }
+              onUpdate({ ...post, caption: editText.trim() })
+              setEditOpen(false)
+              show('Post updated.', 'success')
+            }}
+          >
+            <textarea
+              className="story-caption"
+              value={editText}
+              onChange={(event) => setEditText(event.target.value)}
+              placeholder="Update your post…"
+              autoFocus
+            />
+            <button className="publish-button" type="submit" disabled={savingEdit || !editText.trim()}>
+              {savingEdit ? 'Saving…' : 'Save changes'}
+            </button>
+          </form>
+        </ActionModal>
+      )}
+      {confirmDelete && (
+        <ActionModal title="Delete post?" onClose={() => setConfirmDelete(false)}>
+          <p className="modal-note">This permanently removes the post, its media and its comments. This cannot be undone.</p>
+          <div className="modal-actions">
+            <button className="settings-save ghost" onClick={() => setConfirmDelete(false)}>Cancel</button>
+            <button
+              className="settings-save danger"
+              disabled={deleting}
+              onClick={async () => {
+                setDeleting(true)
+                const { error } = await supabase.from('posts').delete().eq('id', post.id)
+                setDeleting(false)
+                if (error) { show('Could not delete the post. Try again.'); return }
+                setConfirmDelete(false)
+                setDeleted(true)
+                show('Post deleted.', 'success')
+              }}
+            >{deleting ? 'Deleting…' : 'Delete'}</button>
+          </div>
+        </ActionModal>
+      )}
+      {reportOpen && (
+        <ActionModal title="Report post" onClose={() => setReportOpen(false)}>
+          <form
+            className="story-form"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              if (!reportReason) return
+              setReporting(true)
+              const { error } = await supabase.from('reports').insert({
+                reporter_id: myId,
+                reported_id: post.user_id,
+                reason: `post: ${reportReason}`,
+              })
+              setReporting(false)
+              if (error) { show('Could not send the report. Try again.'); return }
+              setReportOpen(false)
+              show('Report sent. Thank you.', 'success')
+            }}
+          >
+            <p className="modal-note">Why are you reporting this post?</p>
+            {['Spam or scam', 'Harassment or hate', 'Misinformation', 'Inappropriate content', 'Something else'].map((reason) => (
+              <label className="check-row report-option" key={reason}>
+                <input
+                  type="radio"
+                  name="report-reason"
+                  checked={reportReason === reason}
+                  onChange={() => setReportReason(reason)}
+                />
+                <span>{reason}</span>
+              </label>
+            ))}
+            <button className="publish-button" type="submit" disabled={reporting || !reportReason}>
+              {reporting ? 'Sending…' : 'Send report'}
+            </button>
+          </form>
+        </ActionModal>
+      )}
     </article>
   )
 }
